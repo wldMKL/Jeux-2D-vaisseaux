@@ -1,0 +1,26 @@
+allprojects {
+    version = '1.0.0'
+    ext {
+        appName = 'VaisseauxSpatiaux'
+        gdxVersion = project.property('gdxVersion')
+    }
+
+    repositories {
+        mavenCentral()
+        maven { url = 'https://central.sonatype.com/repository/maven-snapshots/' }
+    }
+}
+
+subprojects {
+    apply plugin: 'java-library'
+
+    java {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.release = 17
+    }
+}

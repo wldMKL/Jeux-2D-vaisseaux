@@ -1,0 +1,2 @@
+include 'shared', 'server', 'core', 'lwjgl3'
+rootProject.name = 'Projet7-VaisseauxSpatiaux'
