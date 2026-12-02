@@ -1,5 +1,7 @@
 package fr.tpjava.vaisseaux.client;
 
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.ScreenAdapter;
@@ -15,7 +17,8 @@ import fr.tpjava.vaisseaux.shared.*;
 import java.util.Random;
 
 /**
- * Écran de jeu principal : capture les contrôles, affiche les vaisseaux, tirs, rochers et effets.
+ * Écran de jeu principal : capture les contrôles, affiche les vaisseaux, tirs,
+ * rochers et effets.
  */
 public class GameScreen extends ScreenAdapter {
     private static final Color[] SHIP_COLORS = {
@@ -68,7 +71,6 @@ public class GameScreen extends ScreenAdapter {
             disconnectAndReturn("Partie quittee.");
             return;
         }
-
         if (!client.isConnected()) {
             disconnectAndReturn(client.getErrorMessage() != null ? client.getErrorMessage() : "Deconnecte du serveur.");
             return;
@@ -76,28 +78,40 @@ public class GameScreen extends ScreenAdapter {
 
         sendLocalInput();
 
+        WorldSnapshot snapshot = client.getLatestSnapshot();
+
         GameEvent event;
         while ((event = client.pollEvent()) != null) {
             particles.trigger(event);
         }
+        if (snapshot != null) {
+            for (ShipState s : snapshot.ships) {
+                if (s.alive && s.thrusting)
+                    particles.emitTrail(s.x, s.y, s.angle);
+            }
+        }
         particles.update(delta);
 
         ScreenUtils.clear(0.02f, 0.03f, 0.07f, 1f);
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
         viewport.apply();
 
-        shapeRenderer.setProjectionMatrix(viewport.getCamera().combined);
-        spriteBatch.setProjectionMatrix(viewport.getCamera().combined);
-
+        applyCamera(particles.getShake()); // tremblement
         drawStarfield();
 
-        WorldSnapshot snapshot = client.getLatestSnapshot();
         if (snapshot != null) {
             drawRocks(snapshot);
             drawBullets(snapshot);
             drawShips(snapshot);
             particles.render(shapeRenderer);
+            drawShipNames(snapshot);
+
+            applyCamera(0f); // HUD stable
+            drawLocalBars(snapshot);
             drawHud(snapshot);
         } else {
+            applyCamera(0f);
             spriteBatch.begin();
             font.setColor(Color.LIGHT_GRAY);
             font.draw(spriteBatch, "Connexion au serveur...", 520f, 360f);
@@ -105,11 +119,65 @@ public class GameScreen extends ScreenAdapter {
         }
     }
 
+    private void applyCamera(float shake) {
+        OrthographicCamera cam = (OrthographicCamera) viewport.getCamera();
+        cam.position.set(
+                GameConstants.WORLD_WIDTH / 2f + MathUtils.random(-shake, shake),
+                GameConstants.WORLD_HEIGHT / 2f + MathUtils.random(-shake, shake), 0f);
+        cam.update();
+        shapeRenderer.setProjectionMatrix(cam.combined);
+        spriteBatch.setProjectionMatrix(cam.combined);
+    }
+
+    private Color colorOf(int idx) {
+        return SHIP_COLORS[Math.abs(idx) % SHIP_COLORS.length];
+    }
+
+    private Color ownerColor(WorldSnapshot snap, int ownerId) {
+        for (ShipState s : snap.ships)
+            if (s.id == ownerId)
+                return colorOf(s.colorIndex);
+        return Color.YELLOW;
+    }
+
+    private void drawLocalBars(WorldSnapshot snapshot) {
+        ShipState me = findLocalShip(snapshot);
+        if (me == null)
+            return;
+
+        float top = GameConstants.WORLD_HEIGHT;
+        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
+        for (int i = 0; i < GameConstants.SHIP_MAX_HP; i++) {
+            if (i < me.hp)
+                shapeRenderer.setColor(1f, 0.3f, 0.4f, 1f);
+            else
+                shapeRenderer.setColor(0.2f, 0.2f, 0.25f, 1f);
+            shapeRenderer.rect(18f + i * 34f, top - 52f, 28f, 12f);
+        }
+        float ready = 1f - MathUtils.clamp(me.teleportCooldown / GameConstants.TELEPORT_COOLDOWN, 0f, 1f);
+        shapeRenderer.setColor(0.15f, 0.2f, 0.3f, 1f);
+        shapeRenderer.rect(18f, top - 72f, 102f, 8f);
+        shapeRenderer.setColor(ready >= 1f ? Color.CYAN : Color.SKY);
+        shapeRenderer.rect(18f, top - 72f, 102f * ready, 8f);
+        shapeRenderer.end();
+    }
+
+    private ShipState findLocalShip(WorldSnapshot snapshot) {
+        int localId = client.getLocalPlayerId();
+        for (ShipState s : snapshot.ships) {
+            if (s.id == localId)
+                return s;
+        }
+        return null;
+    }
+
     private void sendLocalInput() {
         PlayerInput input = new PlayerInput();
-        input.left = Gdx.input.isKeyPressed(Input.Keys.A) || Gdx.input.isKeyPressed(Input.Keys.Q) || Gdx.input.isKeyPressed(Input.Keys.LEFT);
+        input.left = Gdx.input.isKeyPressed(Input.Keys.A) || Gdx.input.isKeyPressed(Input.Keys.Q)
+                || Gdx.input.isKeyPressed(Input.Keys.LEFT);
         input.right = Gdx.input.isKeyPressed(Input.Keys.D) || Gdx.input.isKeyPressed(Input.Keys.RIGHT);
-        input.thrust = Gdx.input.isKeyPressed(Input.Keys.W) || Gdx.input.isKeyPressed(Input.Keys.Z) || Gdx.input.isKeyPressed(Input.Keys.UP);
+        input.thrust = Gdx.input.isKeyPressed(Input.Keys.W) || Gdx.input.isKeyPressed(Input.Keys.Z)
+                || Gdx.input.isKeyPressed(Input.Keys.UP);
         input.shoot = Gdx.input.isKeyPressed(Input.Keys.SPACE);
         input.teleport = Gdx.input.isKeyJustPressed(Input.Keys.T)
                 || Gdx.input.isKeyJustPressed(Input.Keys.SHIFT_LEFT)
@@ -148,9 +216,14 @@ public class GameScreen extends ScreenAdapter {
 
     private void drawBullets(WorldSnapshot snapshot) {
         shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
-        shapeRenderer.setColor(1f, 0.95f, 0.35f, 1f);
         for (BulletState b : snapshot.bullets) {
-            shapeRenderer.circle(b.x, b.y, GameConstants.BULLET_RADIUS);
+            Color c = ownerColor(snapshot, b.ownerId);
+            shapeRenderer.setColor(c.r, c.g, c.b, 0.18f);
+            shapeRenderer.circle(b.x, b.y, GameConstants.BULLET_RADIUS * 3.2f, 14);
+            shapeRenderer.setColor(c.r, c.g, c.b, 0.8f);
+            shapeRenderer.rectLine(b.x, b.y, b.x - b.vx * 0.03f, b.y - b.vy * 0.03f, 3f);
+            shapeRenderer.setColor(Color.WHITE);
+            shapeRenderer.circle(b.x, b.y, GameConstants.BULLET_RADIUS, 10);
         }
         shapeRenderer.end();
     }
@@ -158,13 +231,14 @@ public class GameScreen extends ScreenAdapter {
     private void drawShips(WorldSnapshot snapshot) {
         shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
         for (ShipState s : snapshot.ships) {
-            if (!s.alive) continue;
+            if (!s.alive)
+                continue;
             // Clignotement pendant l'invulnérabilité
             if (s.invulnerableTimer > 0f && ((int) (elapsed * 14f) % 2 == 0)) {
                 continue;
             }
 
-            Color color = SHIP_COLORS[Math.abs(s.colorIndex) % SHIP_COLORS.length];
+            Color color = colorOf(s.colorIndex);
             shapeRenderer.setColor(color);
 
             float rad = s.angle * MathUtils.degreesToRadians;
@@ -185,7 +259,7 @@ public class GameScreen extends ScreenAdapter {
             float tailX = s.x - cos * 6f;
             float tailY = s.y - sin * 6f;
 
-            shapeRenderer.polygon(new float[]{noseX, noseY, leftX, leftY, tailX, tailY, rightX, rightY});
+            shapeRenderer.polygon(new float[] { noseX, noseY, leftX, leftY, tailX, tailY, rightX, rightY });
 
             // Flamme de propulsion
             if (s.thrusting) {
@@ -204,33 +278,33 @@ public class GameScreen extends ScreenAdapter {
         shapeRenderer.end();
     }
 
+    private void drawShipNames(WorldSnapshot snapshot) {
+        spriteBatch.begin();
+        for (ShipState s : snapshot.ships) {
+            if (!s.alive)
+                continue;
+            font.setColor(colorOf(s.colorIndex));
+            font.draw(spriteBatch, s.name, s.x - 24f, s.y + 34f);
+        }
+        spriteBatch.end();
+    }
+
     private void drawHud(WorldSnapshot snapshot) {
         spriteBatch.begin();
 
-        ShipState localShip = null;
         int localId = client.getLocalPlayerId();
-        for (ShipState s : snapshot.ships) {
-            if (s.id == localId) {
-                localShip = s;
-            }
-            if (s.alive) {
-                Color color = SHIP_COLORS[Math.abs(s.colorIndex) % SHIP_COLORS.length];
-                font.setColor(color);
-                font.draw(spriteBatch, s.name, s.x - 24f, s.y + 34f);
-            }
-        }
+        ShipState localShip = findLocalShip(snapshot);
+        float top = GameConstants.WORLD_HEIGHT;
 
-        // Statut du joueur local en haut à gauche
+        // Statut du joueur local en haut à gauche (aligné avec les barres de drawLocalBars)
         if (localShip != null) {
             font.setColor(Color.WHITE);
-            String tpStatus = localShip.teleportCooldown <= 0f
-                    ? "PRET [T/Shift]"
-                    : String.format("%.1fs", localShip.teleportCooldown);
-            font.draw(spriteBatch,
-                    "Vies : " + localShip.hp + "/" + GameConstants.SHIP_MAX_HP
-                            + "   |   Score : " + localShip.score
-                            + "   |   Teleportation : " + tpStatus,
-                    18f, GameConstants.WORLD_HEIGHT - 18f);
+            font.draw(spriteBatch, "Score : " + localShip.score, 18f, top - 18f);
+
+            boolean tpReady = localShip.teleportCooldown <= 0f;
+            font.setColor(tpReady ? Color.CYAN : Color.LIGHT_GRAY);
+            String tpStatus = tpReady ? "TP : PRET [T/Shift]" : String.format("TP : %.1fs", localShip.teleportCooldown);
+            font.draw(spriteBatch, tpStatus, 130f, top - 62f);
 
             if (!localShip.alive) {
                 font.setColor(Color.ORANGE);
@@ -239,13 +313,12 @@ public class GameScreen extends ScreenAdapter {
         }
 
         // Tableau des scores en haut à droite
-        float y = GameConstants.WORLD_HEIGHT - 18f;
+        float y = top - 18f;
         font.setColor(Color.LIGHT_GRAY);
         font.draw(spriteBatch, "Joueurs (" + snapshot.ships.size() + ") :", GameConstants.WORLD_WIDTH - 240f, y);
         y -= 22f;
         for (ShipState s : snapshot.ships) {
-            Color color = SHIP_COLORS[Math.abs(s.colorIndex) % SHIP_COLORS.length];
-            font.setColor(color);
+            font.setColor(colorOf(s.colorIndex));
             String marker = (s.id == localId) ? " (Vous)" : "";
             font.draw(spriteBatch, s.name + marker + " : " + s.score, GameConstants.WORLD_WIDTH - 240f, y);
             y -= 20f;
@@ -267,8 +340,11 @@ public class GameScreen extends ScreenAdapter {
 
     @Override
     public void dispose() {
-        if (shapeRenderer != null) shapeRenderer.dispose();
-        if (spriteBatch != null) spriteBatch.dispose();
-        if (font != null) font.dispose();
+        if (shapeRenderer != null)
+            shapeRenderer.dispose();
+        if (spriteBatch != null)
+            spriteBatch.dispose();
+        if (font != null)
+            font.dispose();
     }
 }

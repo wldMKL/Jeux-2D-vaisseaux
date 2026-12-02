@@ -315,18 +315,17 @@ public class GameSimulation {
 
             for (RockState r : rocks) {
                 if (rocksToRemove.contains(r)) continue;
-                float hitRadius = GameConstants.SHIP_RADIUS + r.radius;
-                if (Vector2.dst2(s.x, s.y, r.x, r.y) <= hitRadius * hitRadius) {
+                float[] shipBody = { s.x, s.y, s.vx, s.vy, 1.0f, GameConstants.SHIP_RADIUS };
+                float[] rockBody = { r.x, r.y, r.vx, r.vy, r.sizeTier * 2.0f, r.radius };
+                if (Physics.elasticCollision(shipBody, rockBody, 0.7f) >= 0f) {
                     rocksToRemove.add(r);
                     shatterRock(r, rocksToAdd);
 
                     if (s.invulnerableTimer <= 0f) {
-                        // Rebond léger + perte de 1 point de bouclier/vie
-                        float dx = s.x - r.x;
-                        float dy = s.y - r.y;
-                        float len = Math.max(1f, Vector2.len(dx, dy));
-                        s.vx += (dx / len) * 140f;
-                        s.vy += (dy / len) * 140f;
+                        s.x = wrapX(shipBody[0]);
+                        s.y = wrapY(shipBody[1]);
+                        s.vx = shipBody[2];
+                        s.vy = shipBody[3];
                         damageShip(entity, -1);
                     }
                     break;
@@ -337,6 +336,37 @@ public class GameSimulation {
         bullets.removeAll(bulletsToRemove);
         rocks.removeAll(rocksToRemove);
         rocks.addAll(rocksToAdd);
+
+        // 3. Rebond élastique vaisseau <-> vaisseau
+        List<ShipEntity> shipList = new ArrayList<>(ships.values());
+        for (int i = 0; i < shipList.size(); i++) {
+            ShipState a = shipList.get(i).state;
+            if (!a.alive) continue;
+            for (int j = i + 1; j < shipList.size(); j++) {
+                ShipState b = shipList.get(j).state;
+                if (!b.alive) continue;
+                float[] bodyA = { a.x, a.y, a.vx, a.vy, 1.0f, GameConstants.SHIP_RADIUS };
+                float[] bodyB = { b.x, b.y, b.vx, b.vy, 1.0f, GameConstants.SHIP_RADIUS };
+                if (Physics.elasticCollision(bodyA, bodyB, 0.85f) >= 0f) {
+                    a.x = wrapX(bodyA[0]); a.y = wrapY(bodyA[1]); a.vx = bodyA[2]; a.vy = bodyA[3];
+                    b.x = wrapX(bodyB[0]); b.y = wrapY(bodyB[1]); b.vx = bodyB[2]; b.vy = bodyB[3];
+                }
+            }
+        }
+
+        // 4. Rebond élastique rocher <-> rocher
+        for (int i = 0; i < rocks.size(); i++) {
+            RockState a = rocks.get(i);
+            for (int j = i + 1; j < rocks.size(); j++) {
+                RockState b = rocks.get(j);
+                float[] bodyA = { a.x, a.y, a.vx, a.vy, a.sizeTier * 2.0f, a.radius };
+                float[] bodyB = { b.x, b.y, b.vx, b.vy, b.sizeTier * 2.0f, b.radius };
+                if (Physics.elasticCollision(bodyA, bodyB, 0.9f) >= 0f) {
+                    a.x = wrapX(bodyA[0]); a.y = wrapY(bodyA[1]); a.vx = bodyA[2]; a.vy = bodyA[3];
+                    b.x = wrapX(bodyB[0]); b.y = wrapY(bodyB[1]); b.vx = bodyB[2]; b.vy = bodyB[3];
+                }
+            }
+        }
     }
 
     private void damageShip(ShipEntity target, int attackerId) {
