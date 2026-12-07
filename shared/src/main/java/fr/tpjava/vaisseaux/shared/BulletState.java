@@ -7,4 +7,15 @@ public class BulletState {
     public float y;
     public float vx;
     public float vy;
+
+    public BulletState copy() {
+        BulletState copy = new BulletState();
+        copy.id = id;
+        copy.ownerId = ownerId;
+        copy.x = x;
+        copy.y = y;
+        copy.vx = vx;
+        copy.vy = vy;
+        return copy;
+    }
 }

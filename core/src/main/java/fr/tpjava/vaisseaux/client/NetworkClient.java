@@ -68,9 +68,23 @@ public class NetworkClient {
     }
 
     public void sendInput(PlayerInput input) {
-        if (!connected) return;
+        sendPacket(NetworkProtocol.encodeInput(input));
+    }
+
+    public void sendContinue() {
+        sendPacket(NetworkProtocol.encodeContinue());
+    }
+
+    public void sendRestart() {
+        sendPacket(NetworkProtocol.encodeRestart());
+    }
+
+    private void sendPacket(byte[] payload) {
+        if (!connected) {
+            return;
+        }
         try {
-            sendRaw(NetworkProtocol.encodeInput(input));
+            sendRaw(payload);
         } catch (IOException e) {
             errorMessage = "Erreur d'envoi: " + e.getMessage();
             close();

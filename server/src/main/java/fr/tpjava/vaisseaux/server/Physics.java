@@ -12,12 +12,8 @@ final class Physics {
      *         sinon la vitesse d'impact (px/s) le long de la normale.
      */
     static float elasticCollision(float[] a, float[] b, float restitution) {
-        float dx = b[0] - a[0];
-        float dy = b[1] - a[1];
-        float halfW = GameConstants.WORLD_WIDTH * 0.5f;
-        float halfH = GameConstants.WORLD_HEIGHT * 0.5f;
-        if (dx > halfW) dx -= GameConstants.WORLD_WIDTH; else if (dx < -halfW) dx += GameConstants.WORLD_WIDTH;
-        if (dy > halfH) dy -= GameConstants.WORLD_HEIGHT; else if (dy < -halfH) dy += GameConstants.WORLD_HEIGHT;
+        float dx = wrapDelta(b[0] - a[0], GameConstants.WORLD_WIDTH);
+        float dy = wrapDelta(b[1] - a[1], GameConstants.WORLD_HEIGHT);
 
         float minDist = a[5] + b[5];
         float dist2 = dx * dx + dy * dy;
@@ -49,5 +45,27 @@ final class Physics {
         b[2] += j * nx * invB;
         b[3] += j * ny * invB;
         return -relN;
+    }
+
+    static boolean circlesOverlap(float x1, float y1, float r1, float x2, float y2, float r2) {
+        float minDist = r1 + r2;
+        return wrappedDst2(x1, y1, x2, y2) <= minDist * minDist;
+    }
+
+    static float wrappedDst2(float x1, float y1, float x2, float y2) {
+        float dx = wrapDelta(x2 - x1, GameConstants.WORLD_WIDTH);
+        float dy = wrapDelta(y2 - y1, GameConstants.WORLD_HEIGHT);
+        return dx * dx + dy * dy;
+    }
+
+    static float wrapDelta(float delta, float size) {
+        float half = size * 0.5f;
+        if (delta > half) {
+            return delta - size;
+        }
+        if (delta < -half) {
+            return delta + size;
+        }
+        return delta;
     }
 }

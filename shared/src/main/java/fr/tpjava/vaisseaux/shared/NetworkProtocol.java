@@ -6,15 +6,19 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 
 /**
- * Sérialisation binaire légère sur TCP (avec TCP_NODELAY) pour les échanges client-serveur.
+ * Sérialisation binaire légère sur TCP (avec TCP_NODELAY) pour les échanges
+ * client-serveur.
  */
 public final class NetworkProtocol {
-    private NetworkProtocol() {}
+    private NetworkProtocol() {
+    }
 
     public static final byte PACKET_JOIN = 1;
     public static final byte PACKET_WELCOME = 2;
     public static final byte PACKET_INPUT = 3;
     public static final byte PACKET_SNAPSHOT = 4;
+    public static final byte PACKET_CONTINUE = 5;
+    public static final byte PACKET_RESTART = 6;
 
     public static byte[] encodeJoin(String playerName) throws IOException {
         ByteArrayOutputStream baos = new ByteArrayOutputStream(64);
@@ -36,8 +40,16 @@ public final class NetworkProtocol {
         return baos.toByteArray();
     }
 
-    public static byte[] encodeInput(PlayerInput input) throws IOException {
+    public static byte[] encodeInput(PlayerInput input) {
         return new byte[] { PACKET_INPUT, input.toMask() };
+    }
+
+    public static byte[] encodeContinue() {
+        return new byte[] { PACKET_CONTINUE };
+    }
+
+    public static byte[] encodeRestart() {
+        return new byte[] { PACKET_RESTART };
     }
 
     public static byte[] encodeSnapshot(WorldSnapshot snapshot) throws IOException {
@@ -62,6 +74,10 @@ public final class NetworkProtocol {
             out.writeFloat(s.invulnerableTimer);
             out.writeFloat(s.teleportCooldown);
             out.writeInt(s.colorIndex);
+            out.writeFloat(s.shieldTimer);
+            out.writeFloat(s.tripleTimer);
+            out.writeFloat(s.rapidTimer);
+            out.writeFloat(s.respawnTimer);
         }
 
         out.writeInt(snapshot.rocks.size());
@@ -76,6 +92,15 @@ public final class NetworkProtocol {
             out.writeFloat(r.radius);
             out.writeInt(r.sizeTier);
             out.writeInt(r.shapeSeed);
+        }
+
+        out.writeInt(snapshot.powerUps.size());
+        for (PowerUpState p : snapshot.powerUps) {
+            out.writeInt(p.id);
+            out.writeInt(p.type);
+            out.writeFloat(p.x);
+            out.writeFloat(p.y);
+            out.writeFloat(p.ttl);
         }
 
         out.writeInt(snapshot.bullets.size());
@@ -124,6 +149,10 @@ public final class NetworkProtocol {
             s.invulnerableTimer = in.readFloat();
             s.teleportCooldown = in.readFloat();
             s.colorIndex = in.readInt();
+            s.shieldTimer = in.readFloat();
+            s.tripleTimer = in.readFloat();
+            s.rapidTimer = in.readFloat();
+            s.respawnTimer = in.readFloat();
             snapshot.ships.add(s);
         }
 
@@ -141,6 +170,17 @@ public final class NetworkProtocol {
             r.sizeTier = in.readInt();
             r.shapeSeed = in.readInt();
             snapshot.rocks.add(r);
+        }
+
+        int powerUpCount = in.readInt();
+        for (int i = 0; i < powerUpCount; i++) {
+            PowerUpState p = new PowerUpState();
+            p.id = in.readInt();
+            p.type = in.readInt();
+            p.x = in.readFloat();
+            p.y = in.readFloat();
+            p.ttl = in.readFloat();
+            snapshot.powerUps.add(p);
         }
 
         int bulletCount = in.readInt();

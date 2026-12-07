@@ -155,6 +155,16 @@ public class GameServer {
                                 simulation.setInput(playerId, PlayerInput.fromMask(mask));
                             }
                         }
+                        case NetworkProtocol.PACKET_CONTINUE -> {
+                            if (playerId > 0) {
+                                simulation.continueWithPurchasedLife(playerId);
+                            }
+                        }
+                        case NetworkProtocol.PACKET_RESTART -> {
+                            if (playerId > 0) {
+                                simulation.restartMatch();
+                            }
+                        }
                         default -> {
                             // Paquet inconnu ignoré
                         }

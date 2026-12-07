@@ -8,9 +8,11 @@ Jeu d'arcade 2D multijoueur en réseau réalisé avec **LibGDX** et des **socket
 - **Tir** : projectiles lasers capables de faire éclater les rochers et d'endommager les vaisseaux adverses.
 - **Téléportation** : déplacement instantané vers une position libre avec effet visuel et temps de recharge.
 - **Rochers qui défilent & collisions** : les rochers traversent l'arène et **éclatent** en fragments plus petits lors d'une collision avec un vaisseau ou un tir.
+- **Power-ups** : bouclier, triple tir, tir rapide et réparation apparaissent périodiquement.
+- **Collisions entre vaisseaux** : rebond élastique, avec dégâts si l'impact est trop violent.
 
 ## Architecture Gradle
-- `shared/` : modèle d'état (`ShipState`, `RockState`, `BulletState`, `GameEvent`) et protocole binaire (`NetworkProtocol`).
+- `shared/` : modèle d'état (`ShipState`, `RockState`, `BulletState`, `PowerUpState`, `GameEvent`) et protocole binaire (`NetworkProtocol`).
 - `server/` : simulation autoritaire (`GameSimulation`), serveur TCP (`GameServer`) et lanceur headless (`ServerMain`).
 - `core/` : client LibGDX (`SpaceGame`, `MenuScreen`, `GameScreen`, `NetworkClient`, `ParticleEffectSystem`).
 - `lwjgl3/` : lanceur desktop LWJGL3 (`Lwjgl3Launcher`).

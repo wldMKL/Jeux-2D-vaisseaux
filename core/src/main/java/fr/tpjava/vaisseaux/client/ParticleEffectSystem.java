@@ -52,6 +52,10 @@ public class ParticleEffectSystem {
                 addShake(10f);
             }
             case GameEvent.TYPE_SHOT -> spawnBurst(event.x, event.y, 4, 20f, 80f, 0.14f, 2.0f, Color.YELLOW);
+            case GameEvent.TYPE_POWERUP -> {
+                spawnBurst(event.x, event.y, 16, 40f, 160f, 0.4f, 2.6f, new Color(0.4f, 1f, 0.7f, 1f));
+                spawnRing(event.x, event.y, 8f, 42f, 0.4f, Color.CYAN);
+            }
             default -> {}
         }
     }
@@ -72,8 +76,8 @@ public class ParticleEffectSystem {
         float speed = MathUtils.random(40f, 110f);
 
         Particle p = new Particle();
-        p.x = x - MathUtils.cos(rad) * 10f + MathUtils.random(-2f, 2f);
-        p.y = y - MathUtils.sin(rad) * 10f + MathUtils.random(-2f, 2f);
+        p.x = x - MathUtils.cos(rad) * 13f + MathUtils.random(-2f, 2f);
+        p.y = y - MathUtils.sin(rad) * 13f + MathUtils.random(-2f, 2f);
         p.vx = MathUtils.cos(back) * speed;
         p.vy = MathUtils.sin(back) * speed;
         p.maxLife = MathUtils.random(0.25f, 0.45f);

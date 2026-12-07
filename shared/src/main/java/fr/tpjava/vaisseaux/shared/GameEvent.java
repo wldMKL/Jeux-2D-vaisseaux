@@ -5,6 +5,7 @@ public class GameEvent {
     public static final byte TYPE_SHIP_TELEPORT = 2;
     public static final byte TYPE_SHIP_HIT = 3;
     public static final byte TYPE_SHOT = 4;
+    public static final byte TYPE_POWERUP = 5;
 
     public byte type;
     public float x;

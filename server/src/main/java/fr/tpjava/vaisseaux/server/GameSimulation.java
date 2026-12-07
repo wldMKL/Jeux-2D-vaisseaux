@@ -2,6 +2,7 @@ package fr.tpjava.vaisseaux.server;
 
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
+
 import fr.tpjava.vaisseaux.shared.*;
 
 import java.util.*;
@@ -14,7 +15,6 @@ public class GameSimulation {
         final ShipState state = new ShipState();
         PlayerInput input = new PlayerInput();
         float fireCooldown;
-        float respawnTimer;
     }
 
     private static class BulletEntity {
@@ -29,6 +29,8 @@ public class GameSimulation {
 
     private int nextEntityId = 1;
     private float rockSpawnTimer = 0f;
+    private final List<PowerUpState> powerUps = new ArrayList<>();
+    private float powerUpSpawnTimer = 0f;
 
     public GameSimulation() {
         for (int i = 0; i < GameConstants.INITIAL_ROCK_COUNT; i++) {
@@ -51,6 +53,36 @@ public class GameSimulation {
         ships.remove(playerId);
     }
 
+    public synchronized boolean continueWithPurchasedLife(int playerId) {
+        ShipEntity entity = ships.get(playerId);
+        if (entity == null || entity.state.alive) {
+            return false;
+        }
+        if (entity.state.score < GameConstants.CONTINUE_COST) {
+            return false;
+        }
+        entity.state.score -= GameConstants.CONTINUE_COST;
+        spawnShipSafely(entity);
+        return true;
+    }
+
+    public synchronized void restartMatch() {
+        rocks.clear();
+        bullets.clear();
+        powerUps.clear();
+        pendingEvents.clear();
+        rockSpawnTimer = 0f;
+        powerUpSpawnTimer = 0f;
+        for (int i = 0; i < GameConstants.INITIAL_ROCK_COUNT; i++) {
+            spawnRockAtEdge(3);
+        }
+        for (ShipEntity entity : ships.values()) {
+            entity.state.score = 0;
+            entity.input = new PlayerInput();
+            spawnShipSafely(entity);
+        }
+    }
+
     public synchronized void setInput(int playerId, PlayerInput input) {
         ShipEntity entity = ships.get(playerId);
         if (entity != null && input != null) {
@@ -64,6 +96,33 @@ public class GameSimulation {
             entity.state.x = x;
             entity.state.y = y;
             entity.state.invulnerableTimer = 0f;
+        }
+    }
+
+    synchronized int addPowerUpForTest(int type, float x, float y) {
+        PowerUpState powerUp = new PowerUpState();
+        powerUp.id = nextEntityId++;
+        powerUp.type = type;
+        powerUp.x = x;
+        powerUp.y = y;
+        powerUp.ttl = GameConstants.POWERUP_TTL;
+        powerUps.add(powerUp);
+        return powerUp.id;
+    }
+
+    synchronized void setScoreForTest(int playerId, int score) {
+        ShipEntity entity = ships.get(playerId);
+        if (entity != null) {
+            entity.state.score = score;
+        }
+    }
+
+    synchronized void killShipForTest(int playerId) {
+        ShipEntity entity = ships.get(playerId);
+        if (entity != null) {
+            entity.state.alive = false;
+            entity.state.hp = 0;
+            entity.state.respawnTimer = GameConstants.SHIP_RESPAWN_TIME;
         }
     }
 
@@ -86,6 +145,8 @@ public class GameSimulation {
         updateRocks(dt);
         updateBullets(dt);
         handleCollisions();
+        handleShipCollisions();
+        updatePowerUps(dt);
         maintainRockPopulation(dt);
     }
 
@@ -94,48 +155,16 @@ public class GameSimulation {
         snapshot.tick = tick;
 
         for (ShipEntity entity : ships.values()) {
-            ShipState copy = new ShipState();
-            copy.id = entity.state.id;
-            copy.name = entity.state.name;
-            copy.x = entity.state.x;
-            copy.y = entity.state.y;
-            copy.vx = entity.state.vx;
-            copy.vy = entity.state.vy;
-            copy.angle = entity.state.angle;
-            copy.thrusting = entity.state.thrusting;
-            copy.alive = entity.state.alive;
-            copy.hp = entity.state.hp;
-            copy.score = entity.state.score;
-            copy.invulnerableTimer = entity.state.invulnerableTimer;
-            copy.teleportCooldown = entity.state.teleportCooldown;
-            copy.colorIndex = entity.state.colorIndex;
-            snapshot.ships.add(copy);
+            snapshot.ships.add(entity.state.copy());
         }
-
         for (RockState r : rocks) {
-            RockState copy = new RockState();
-            copy.id = r.id;
-            copy.x = r.x;
-            copy.y = r.y;
-            copy.vx = r.vx;
-            copy.vy = r.vy;
-            copy.angle = r.angle;
-            copy.angularSpeed = r.angularSpeed;
-            copy.radius = r.radius;
-            copy.sizeTier = r.sizeTier;
-            copy.shapeSeed = r.shapeSeed;
-            snapshot.rocks.add(copy);
+            snapshot.rocks.add(r.copy());
         }
-
+        for (PowerUpState p : powerUps) {
+            snapshot.powerUps.add(p.copy());
+        }
         for (BulletEntity b : bullets) {
-            BulletState copy = new BulletState();
-            copy.id = b.state.id;
-            copy.ownerId = b.state.ownerId;
-            copy.x = b.state.x;
-            copy.y = b.state.y;
-            copy.vx = b.state.vx;
-            copy.vy = b.state.vy;
-            snapshot.bullets.add(copy);
+            snapshot.bullets.add(b.state.copy());
         }
 
         snapshot.events.addAll(pendingEvents);
@@ -147,19 +176,14 @@ public class GameSimulation {
         for (ShipEntity entity : ships.values()) {
             ShipState s = entity.state;
             if (!s.alive) {
-                entity.respawnTimer -= dt;
-                if (entity.respawnTimer <= 0f) {
+                s.respawnTimer -= dt;
+                if (s.respawnTimer <= 0f) {
                     spawnShipSafely(entity);
                 }
                 continue;
             }
 
-            if (s.invulnerableTimer > 0f) {
-                s.invulnerableTimer = Math.max(0f, s.invulnerableTimer - dt);
-            }
-            if (s.teleportCooldown > 0f) {
-                s.teleportCooldown = Math.max(0f, s.teleportCooldown - dt);
-            }
+            tickTimer(s, dt);
             if (entity.fireCooldown > 0f) {
                 entity.fireCooldown = Math.max(0f, entity.fireCooldown - dt);
             }
@@ -211,20 +235,45 @@ public class GameSimulation {
                 pendingEvents.add(new GameEvent(
                         GameEvent.TYPE_SHIP_TELEPORT,
                         oldX, oldY, s.x, s.y,
-                        GameConstants.SHIP_RADIUS, s.id
-                ));
+                        GameConstants.SHIP_RADIUS, s.id));
             }
 
             // Tir
             if (in.shoot && entity.fireCooldown <= 0f) {
-                spawnBullet(s);
-                entity.fireCooldown = GameConstants.FIRE_COOLDOWN;
+                if (s.tripleTimer > 0f) {
+                    spawnBullet(s, -14f);
+                    spawnBullet(s, 0f);
+                    spawnBullet(s, 14f);
+                } else {
+                    spawnBullet(s, 0f);
+                }
+                entity.fireCooldown = s.rapidTimer > 0f
+                        ? GameConstants.FIRE_COOLDOWN_RAPID
+                        : GameConstants.FIRE_COOLDOWN;
             }
         }
     }
 
-    private void spawnBullet(ShipState ship) {
-        float rad = ship.angle * MathUtils.degreesToRadians;
+    private static void tickTimer(ShipState s, float dt) {
+        if (s.invulnerableTimer > 0f) {
+            s.invulnerableTimer = Math.max(0f, s.invulnerableTimer - dt);
+        }
+        if (s.teleportCooldown > 0f) {
+            s.teleportCooldown = Math.max(0f, s.teleportCooldown - dt);
+        }
+        if (s.shieldTimer > 0f) {
+            s.shieldTimer = Math.max(0f, s.shieldTimer - dt);
+        }
+        if (s.tripleTimer > 0f) {
+            s.tripleTimer = Math.max(0f, s.tripleTimer - dt);
+        }
+        if (s.rapidTimer > 0f) {
+            s.rapidTimer = Math.max(0f, s.rapidTimer - dt);
+        }
+    }
+
+    private void spawnBullet(ShipState ship, float angleOffsetDeg) {
+        float rad = (ship.angle + angleOffsetDeg) * MathUtils.degreesToRadians;
         float cos = MathUtils.cos(rad);
         float sin = MathUtils.sin(rad);
 
@@ -240,8 +289,7 @@ public class GameSimulation {
         pendingEvents.add(new GameEvent(
                 GameEvent.TYPE_SHOT,
                 bullet.state.x, bullet.state.y, 0f, 0f,
-                GameConstants.BULLET_RADIUS, ship.id
-        ));
+                GameConstants.BULLET_RADIUS, ship.id));
     }
 
     private void updateRocks(float dt) {
@@ -267,17 +315,17 @@ public class GameSimulation {
     }
 
     private void handleCollisions() {
-        List<RockState> rocksToRemove = new ArrayList<>();
+        Set<RockState> rocksToRemove = new HashSet<>();
         List<RockState> rocksToAdd = new ArrayList<>();
         Set<BulletEntity> bulletsToRemove = new HashSet<>();
 
-        // 1. Projectiles vs Rochers et Vaisseaux
         for (BulletEntity b : bullets) {
             boolean hit = false;
             for (RockState r : rocks) {
-                if (rocksToRemove.contains(r)) continue;
-                float hitRadius = r.radius + GameConstants.BULLET_RADIUS;
-                if (Vector2.dst2(b.state.x, b.state.y, r.x, r.y) <= hitRadius * hitRadius) {
+                if (rocksToRemove.contains(r)) {
+                    continue;
+                }
+                if (Physics.circlesOverlap(b.state.x, b.state.y, GameConstants.BULLET_RADIUS, r.x, r.y, r.radius)) {
                     hit = true;
                     rocksToRemove.add(r);
                     shatterRock(r, rocksToAdd);
@@ -291,11 +339,12 @@ public class GameSimulation {
 
             if (!hit) {
                 for (ShipEntity target : ships.values()) {
-                    if (!target.state.alive || target.state.id == b.state.ownerId) continue;
-                    if (target.state.invulnerableTimer > 0f) continue;
-
-                    float hitRadius = GameConstants.SHIP_RADIUS + GameConstants.BULLET_RADIUS;
-                    if (Vector2.dst2(b.state.x, b.state.y, target.state.x, target.state.y) <= hitRadius * hitRadius) {
+                    if (!target.state.alive || target.state.id == b.state.ownerId) {
+                        continue;
+                    }
+                    if (Physics.circlesOverlap(
+                            b.state.x, b.state.y, GameConstants.BULLET_RADIUS,
+                            target.state.x, target.state.y, GameConstants.SHIP_RADIUS)) {
                         hit = true;
                         damageShip(target, b.state.ownerId);
                         break;
@@ -308,26 +357,23 @@ public class GameSimulation {
             }
         }
 
-        // 2. Vaisseaux vs Rochers : une collision d'un vaisseau sur un rocher fait éclater ce dernier
         for (ShipEntity entity : ships.values()) {
             ShipState s = entity.state;
-            if (!s.alive) continue;
+            if (!s.alive) {
+                continue;
+            }
 
             for (RockState r : rocks) {
-                if (rocksToRemove.contains(r)) continue;
-                float[] shipBody = { s.x, s.y, s.vx, s.vy, 1.0f, GameConstants.SHIP_RADIUS };
+                if (rocksToRemove.contains(r)) {
+                    continue;
+                }
+                float[] shipBody = { s.x, s.y, s.vx, s.vy, GameConstants.SHIP_MASS, GameConstants.SHIP_RADIUS };
                 float[] rockBody = { r.x, r.y, r.vx, r.vy, r.sizeTier * 2.0f, r.radius };
                 if (Physics.elasticCollision(shipBody, rockBody, 0.7f) >= 0f) {
                     rocksToRemove.add(r);
                     shatterRock(r, rocksToAdd);
-
-                    if (s.invulnerableTimer <= 0f) {
-                        s.x = wrapX(shipBody[0]);
-                        s.y = wrapY(shipBody[1]);
-                        s.vx = shipBody[2];
-                        s.vy = shipBody[3];
-                        damageShip(entity, -1);
-                    }
+                    applyBody(s, shipBody);
+                    damageShip(entity, -1);
                     break;
                 }
             }
@@ -337,24 +383,6 @@ public class GameSimulation {
         rocks.removeAll(rocksToRemove);
         rocks.addAll(rocksToAdd);
 
-        // 3. Rebond élastique vaisseau <-> vaisseau
-        List<ShipEntity> shipList = new ArrayList<>(ships.values());
-        for (int i = 0; i < shipList.size(); i++) {
-            ShipState a = shipList.get(i).state;
-            if (!a.alive) continue;
-            for (int j = i + 1; j < shipList.size(); j++) {
-                ShipState b = shipList.get(j).state;
-                if (!b.alive) continue;
-                float[] bodyA = { a.x, a.y, a.vx, a.vy, 1.0f, GameConstants.SHIP_RADIUS };
-                float[] bodyB = { b.x, b.y, b.vx, b.vy, 1.0f, GameConstants.SHIP_RADIUS };
-                if (Physics.elasticCollision(bodyA, bodyB, 0.85f) >= 0f) {
-                    a.x = wrapX(bodyA[0]); a.y = wrapY(bodyA[1]); a.vx = bodyA[2]; a.vy = bodyA[3];
-                    b.x = wrapX(bodyB[0]); b.y = wrapY(bodyB[1]); b.vx = bodyB[2]; b.vy = bodyB[3];
-                }
-            }
-        }
-
-        // 4. Rebond élastique rocher <-> rocher
         for (int i = 0; i < rocks.size(); i++) {
             RockState a = rocks.get(i);
             for (int j = i + 1; j < rocks.size(); j++) {
@@ -362,26 +390,143 @@ public class GameSimulation {
                 float[] bodyA = { a.x, a.y, a.vx, a.vy, a.sizeTier * 2.0f, a.radius };
                 float[] bodyB = { b.x, b.y, b.vx, b.vy, b.sizeTier * 2.0f, b.radius };
                 if (Physics.elasticCollision(bodyA, bodyB, 0.9f) >= 0f) {
-                    a.x = wrapX(bodyA[0]); a.y = wrapY(bodyA[1]); a.vx = bodyA[2]; a.vy = bodyA[3];
-                    b.x = wrapX(bodyB[0]); b.y = wrapY(bodyB[1]); b.vx = bodyB[2]; b.vy = bodyB[3];
+                    applyBody(a, bodyA);
+                    applyBody(b, bodyB);
                 }
             }
         }
     }
 
+    private void handleShipCollisions() {
+        List<ShipEntity> shipList = new ArrayList<>(ships.values());
+        for (int i = 0; i < shipList.size(); i++) {
+            ShipEntity entityA = shipList.get(i);
+            ShipState a = entityA.state;
+            if (!a.alive) {
+                continue;
+            }
+            for (int j = i + 1; j < shipList.size(); j++) {
+                ShipEntity entityB = shipList.get(j);
+                ShipState b = entityB.state;
+                if (!b.alive) {
+                    continue;
+                }
+                float[] bodyA = { a.x, a.y, a.vx, a.vy, GameConstants.SHIP_MASS, GameConstants.SHIP_RADIUS };
+                float[] bodyB = { b.x, b.y, b.vx, b.vy, GameConstants.SHIP_MASS, GameConstants.SHIP_RADIUS };
+                float impact = Physics.elasticCollision(bodyA, bodyB, GameConstants.SHIP_BOUNCE);
+                if (impact >= 0f) {
+                    applyBody(a, bodyA);
+                    applyBody(b, bodyB);
+                    if (impact >= GameConstants.SHIP_CRASH_SPEED) {
+                        damageShip(entityA, b.id);
+                        damageShip(entityB, a.id);
+                    }
+                }
+            }
+        }
+    }
+
+    private void updatePowerUps(float dt) {
+        Iterator<PowerUpState> it = powerUps.iterator();
+        while (it.hasNext()) {
+            PowerUpState powerUp = it.next();
+            powerUp.ttl -= dt;
+            if (powerUp.ttl <= 0f) {
+                it.remove();
+                continue;
+            }
+
+            boolean collected = false;
+            for (ShipEntity entity : ships.values()) {
+                ShipState s = entity.state;
+                if (!s.alive) {
+                    continue;
+                }
+                if (Physics.circlesOverlap(
+                        s.x, s.y, GameConstants.SHIP_RADIUS,
+                        powerUp.x, powerUp.y, GameConstants.POWERUP_RADIUS)) {
+                    applyPowerUp(s, powerUp);
+                    pendingEvents.add(new GameEvent(
+                            GameEvent.TYPE_POWERUP,
+                            powerUp.x, powerUp.y, 0f, 0f,
+                            GameConstants.POWERUP_RADIUS * 2f, s.id));
+                    collected = true;
+                    break;
+                }
+            }
+            if (collected) {
+                it.remove();
+            }
+        }
+
+        if (powerUps.size() >= GameConstants.MAX_POWERUPS) {
+            return;
+        }
+        powerUpSpawnTimer += dt;
+        if (powerUpSpawnTimer >= GameConstants.POWERUP_SPAWN_INTERVAL) {
+            powerUpSpawnTimer = 0f;
+            spawnPowerUp();
+        }
+    }
+
+    private void spawnPowerUp() {
+        Vector2 pos = findSafePosition(GameConstants.POWERUP_RADIUS * 3f);
+        PowerUpState powerUp = new PowerUpState();
+        powerUp.id = nextEntityId++;
+        powerUp.type = MathUtils.random(PowerUpState.TYPE_SHIELD, PowerUpState.TYPE_REPAIR);
+        powerUp.x = pos.x;
+        powerUp.y = pos.y;
+        powerUp.ttl = GameConstants.POWERUP_TTL;
+        powerUps.add(powerUp);
+    }
+
+    private static void applyPowerUp(ShipState ship, PowerUpState powerUp) {
+        switch (powerUp.type) {
+            case PowerUpState.TYPE_SHIELD -> ship.shieldTimer = GameConstants.POWERUP_DURATION;
+            case PowerUpState.TYPE_TRIPLE -> ship.tripleTimer = GameConstants.POWERUP_DURATION;
+            case PowerUpState.TYPE_RAPID -> ship.rapidTimer = GameConstants.POWERUP_DURATION;
+            case PowerUpState.TYPE_REPAIR -> ship.hp = Math.min(GameConstants.SHIP_MAX_HP, ship.hp + 1);
+            default -> {
+            }
+        }
+    }
+
+    private static void applyBody(ShipState s, float[] body) {
+        s.x = wrapX(body[0]);
+        s.y = wrapY(body[1]);
+        s.vx = body[2];
+        s.vy = body[3];
+    }
+
+    private static void applyBody(RockState r, float[] body) {
+        r.x = wrapX(body[0]);
+        r.y = wrapY(body[1]);
+        r.vx = body[2];
+        r.vy = body[3];
+    }
+
     private void damageShip(ShipEntity target, int attackerId) {
         ShipState s = target.state;
+        if (!s.alive || s.invulnerableTimer > 0f) {
+            return;
+        }
+        if (s.shieldTimer > 0f) {
+            pendingEvents.add(new GameEvent(
+                    GameEvent.TYPE_SHIP_HIT,
+                    s.x, s.y, 0f, 0f,
+                    GameConstants.SHIP_RADIUS * 1.2f, s.id));
+            return;
+        }
         s.hp -= 1;
         s.invulnerableTimer = 1.2f;
         pendingEvents.add(new GameEvent(
                 GameEvent.TYPE_SHIP_HIT,
                 s.x, s.y, 0f, 0f,
-                GameConstants.SHIP_RADIUS * 1.5f, s.id
-        ));
+                GameConstants.SHIP_RADIUS * 1.5f, s.id));
 
         if (s.hp <= 0) {
             s.alive = false;
-            target.respawnTimer = GameConstants.SHIP_RESPAWN_TIME;
+            s.respawnTimer = GameConstants.SHIP_RESPAWN_TIME;
             if (attackerId > 0 && attackerId != s.id) {
                 ShipEntity attacker = ships.get(attackerId);
                 if (attacker != null) {
@@ -395,8 +540,7 @@ public class GameSimulation {
         pendingEvents.add(new GameEvent(
                 GameEvent.TYPE_ROCK_SHATTER,
                 rock.x, rock.y, 0f, 0f,
-                rock.radius, rock.id
-        ));
+                rock.radius, rock.id));
 
         if (rock.sizeTier > 1 && rocks.size() + rocksToAdd.size() < GameConstants.MAX_ROCK_COUNT) {
             int nextTier = rock.sizeTier - 1;
@@ -447,10 +591,22 @@ public class GameSimulation {
 
         int edge = MathUtils.random(3);
         switch (edge) {
-            case 0 -> { rock.x = 0f; rock.y = MathUtils.random(0f, GameConstants.WORLD_HEIGHT); }
-            case 1 -> { rock.x = GameConstants.WORLD_WIDTH; rock.y = MathUtils.random(0f, GameConstants.WORLD_HEIGHT); }
-            case 2 -> { rock.x = MathUtils.random(0f, GameConstants.WORLD_WIDTH); rock.y = 0f; }
-            default -> { rock.x = MathUtils.random(0f, GameConstants.WORLD_WIDTH); rock.y = GameConstants.WORLD_HEIGHT; }
+            case 0 -> {
+                rock.x = 0f;
+                rock.y = MathUtils.random(0f, GameConstants.WORLD_HEIGHT);
+            }
+            case 1 -> {
+                rock.x = GameConstants.WORLD_WIDTH;
+                rock.y = MathUtils.random(0f, GameConstants.WORLD_HEIGHT);
+            }
+            case 2 -> {
+                rock.x = MathUtils.random(0f, GameConstants.WORLD_WIDTH);
+                rock.y = 0f;
+            }
+            default -> {
+                rock.x = MathUtils.random(0f, GameConstants.WORLD_WIDTH);
+                rock.y = GameConstants.WORLD_HEIGHT;
+            }
         }
 
         float dirAngle = MathUtils.random(0f, 360f) * MathUtils.degreesToRadians;
@@ -468,9 +624,14 @@ public class GameSimulation {
         entity.state.vy = 0f;
         entity.state.angle = MathUtils.random(0f, 360f);
         entity.state.alive = true;
+        entity.state.respawnTimer = 0f;
         entity.state.hp = GameConstants.SHIP_MAX_HP;
         entity.state.invulnerableTimer = GameConstants.SHIP_INVULN_TIME;
         entity.state.teleportCooldown = 0f;
+        entity.state.shieldTimer = 0f;
+        entity.state.tripleTimer = 0f;
+        entity.state.rapidTimer = 0f;
+        entity.fireCooldown = 0f;
     }
 
     private Vector2 findSafePosition(float clearance) {
@@ -483,7 +644,7 @@ public class GameSimulation {
             float cy = MathUtils.random(80f, GameConstants.WORLD_HEIGHT - 80f);
             float minDist = Float.MAX_VALUE;
             for (RockState r : rocks) {
-                float d = Vector2.dst(cx, cy, r.x, r.y) - r.radius;
+                float d = (float) Math.sqrt(Physics.wrappedDst2(cx, cy, r.x, r.y)) - r.radius;
                 if (d < minDist) {
                     minDist = d;
                 }
@@ -510,15 +671,19 @@ public class GameSimulation {
 
     private static float wrapX(float x) {
         float w = GameConstants.WORLD_WIDTH;
-        if (x < 0f) return x + w;
-        if (x >= w) return x - w;
+        if (x < 0f)
+            return x + w;
+        if (x >= w)
+            return x - w;
         return x;
     }
 
     private static float wrapY(float y) {
         float h = GameConstants.WORLD_HEIGHT;
-        if (y < 0f) return y + h;
-        if (y >= h) return y - h;
+        if (y < 0f)
+            return y + h;
+        if (y >= h)
+            return y - h;
         return y;
     }
 }

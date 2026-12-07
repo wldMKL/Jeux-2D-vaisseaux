@@ -18,8 +18,9 @@ public final class GameConstants {
     public static final float SHIP_DAMPING = 0.65f; // freinage doux par seconde
     public static final float SHIP_ROTATION_SPEED = 240f; // degrés par seconde
     public static final int SHIP_MAX_HP = 3;
-    public static final float SHIP_RESPAWN_TIME = 2.0f;
+    public static final float SHIP_RESPAWN_TIME = 10.0f;
     public static final float SHIP_INVULN_TIME = 2.0f;
+    public static final int CONTINUE_COST = 5000;
 
     // Tir
     public static final float BULLET_SPEED = 700f;
@@ -37,4 +38,17 @@ public final class GameConstants {
     public static final float ROCK_RADIUS_LARGE = 42f;
     public static final float ROCK_RADIUS_MEDIUM = 25f;
     public static final float ROCK_RADIUS_SMALL = 14f;
+
+    // Collisions vaisseau / vaisseau
+    public static final float SHIP_MASS = 1f;
+    public static final float SHIP_BOUNCE = 0.8f;
+    public static final float SHIP_CRASH_SPEED = 250f; // au-dessus : dégâts
+
+    // Power-ups
+    public static final float POWERUP_RADIUS = 14f;
+    public static final float POWERUP_SPAWN_INTERVAL = 8f;
+    public static final float POWERUP_TTL = 15f;
+    public static final float POWERUP_DURATION = 8f;
+    public static final int MAX_POWERUPS = 3;
+    public static final float FIRE_COOLDOWN_RAPID = 0.09f;
 }

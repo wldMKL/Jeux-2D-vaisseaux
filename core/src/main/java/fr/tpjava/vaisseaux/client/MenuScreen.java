@@ -53,7 +53,7 @@ public class MenuScreen extends ScreenAdapter {
         Label title = new Label("PROJET 7 : VAISSEAUX SPATIAUX", skin, "title");
         title.setAlignment(Align.center);
 
-        Label subtitle = new Label("Multijoueur en reseau (Propulsion, Rotation, Tir, Teleportation, Rochers)", skin);
+        Label subtitle = new Label("Multijoueur en reseau : propulsion, tirs, teleportation, rochers et bonus", skin);
         subtitle.setColor(Color.LIGHT_GRAY);
 
         nameField = new TextField("Pilote-" + MathUtils.random(10, 99), skin);
